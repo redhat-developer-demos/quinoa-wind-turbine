@@ -1,0 +1,13 @@
+{
+  "name": "wind-turbine-evals",
+  "private": true,
+  "type": "commonjs",
+  "description": "promptfoo evals for the race AI: theme generation and team names",
+  "scripts": {
+    "eval": "promptfoo eval -c promptfooconfig.yaml",
+    "view": "promptfoo view"
+  },
+  "devDependencies": {
+    "promptfoo": "0.125.1"
+  }
+}
