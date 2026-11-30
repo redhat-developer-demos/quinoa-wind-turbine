@@ -20,7 +20,7 @@
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <quarkus.platform.group-id>io.quarkus</quarkus.platform.group-id>
     <quarkus.platform.version>3.40.1.1</quarkus.platform.version>
-    <quarkus-langchain4j.version>1.15.0.CR1</quarkus-langchain4j.version>
+    <quarkus-langchain4j.version>1.15.1</quarkus-langchain4j.version>
     <!-- The A2A SDK line the a2a lab and langchain4j-agentic-a2a are verified against. -->
     <a2a-sdk.version>1.4.0.Final</a2a-sdk.version>
     <surefire-plugin.version>3.6.0</surefire-plugin.version>
