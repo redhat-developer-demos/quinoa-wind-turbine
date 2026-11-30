@@ -39,10 +39,22 @@
     #recent .executed { color: #6c6; }
     #recent .failed { color: #c66; }
     #recent .queued { color: #9ad; }
+    #director { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+    #director button {
+      font: inherit; cursor: pointer; border-radius: 4px; border: 1px solid #888;
+      background: #2c3e50; color: #eee; padding: 3px 14px;
+    }
+    #director button.held { border-color: #e94; color: #fc9; }
+    #holdstate { color: #9ad; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    #holdstate.held { color: #fc9; }
   </style>
 </head>
 <body>
   <h1>race-ops <span id="dot" class="dot off">&#9679;</span></h1>
+  <div id="director">
+    <span id="holdstate">director live</span>
+    <button id="holdbtn">hold</button>
+  </div>
   <div id="proposals"></div>
   <table>
     <thead>
@@ -58,9 +70,32 @@
     const eventsList = document.getElementById('events');
     const proposalsDiv = document.getElementById('proposals');
     const recentList = document.getElementById('recent');
+    const holdBtn = document.getElementById('holdbtn');
+    const holdState = document.getElementById('holdstate');
     let lastEventAt = 0;
+    let held = false;
+
+    holdBtn.onclick = toggleHold;
+
+    function renderHold(state) {
+      held = Boolean(state.held);
+      holdBtn.textContent = held ? 'resume' : 'hold';
+      holdBtn.classList.toggle('held', held);
+      holdState.textContent = held ? 'director held — no starts, no proposals' : 'director live';
+      holdState.classList.toggle('held', held);
+    }
+
+    async function toggleHold() {
+      try {
+        const r = await fetch(`api/ops/${held ? 'resume' : 'hold'}`, { method: 'POST' });
+        if (r.ok) {
+          renderState(await r.json());
+        }
+      } catch (e) { console.error(e); }
+    }
 
     function renderState(state) {
+      renderHold(state);
       const race = state.race || {};
       if (race.engagement && race.engagement.teams && race.engagement.teams.length) {
         teamsBody.innerHTML = race.engagement.teams.map(t => `<tr>

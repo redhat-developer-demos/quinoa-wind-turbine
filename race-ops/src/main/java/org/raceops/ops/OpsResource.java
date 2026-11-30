@@ -10,6 +10,7 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import org.jboss.resteasy.reactive.RestStreamElementType;
 import org.raceops.director.DirectorHealth;
+import org.raceops.director.DirectorHold;
 import org.raceops.director.ProposalService;
 import org.raceops.monitor.OpsBroadcaster;
 import org.raceops.monitor.OpsUpdate;
@@ -18,8 +19,9 @@ import java.util.List;
 
 /**
  * The ops surface: an SSE stream of what survives the event filter, the current state
- * for pages that just loaded, and the approval endpoints for the director's proposals.
- * The director console (item 4) and this app's own /ops page both read from here.
+ * for pages that just loaded, the hold switch, and the approval endpoints for the
+ * director's proposals. The director console (item 4) and this app's own /ops page both
+ * read from here.
  */
 @ApplicationScoped
 @Path("/api/ops")
@@ -28,21 +30,26 @@ public class OpsResource {
     private final OpsBroadcaster broadcaster;
     private final ProposalService proposals;
     private final DirectorHealth health;
+    private final DirectorHold directorHold;
 
     @Inject
-    public OpsResource(OpsBroadcaster broadcaster, ProposalService proposals, DirectorHealth health) {
+    public OpsResource(OpsBroadcaster broadcaster, ProposalService proposals, DirectorHealth health,
+                       DirectorHold directorHold) {
         this.broadcaster = broadcaster;
         this.proposals = proposals;
         this.health = health;
+        this.directorHold = directorHold;
     }
 
     /**
      * The whole console state: the race, the director's pending proposal with its
-     * approve/dismiss decision, what was recently decided, and the problem that currently
-     * stops the director from acting on the game (null when there is none).
+     * approve/dismiss decision, what was recently decided, the problem that currently
+     * stops the director from acting on the game (null when there is none), and whether
+     * the operator is holding the director.
      */
     public record OpsSnapshot(OpsState race, List<ProposalService.ProposalView> pending,
-                              List<ProposalService.ProposalView> recentProposals, String problem) {
+                              List<ProposalService.ProposalView> recentProposals, String problem,
+                              boolean held, long heldSince) {
     }
 
     @GET
@@ -57,7 +64,34 @@ public class OpsResource {
     @Path("state")
     @Produces(MediaType.APPLICATION_JSON)
     public OpsSnapshot state() {
-        return new OpsSnapshot(broadcaster.state(), proposals.pending(), proposals.recent(), health.problem());
+        return new OpsSnapshot(broadcaster.state(), proposals.pending(), proposals.recent(), health.problem(),
+            directorHold.held(), directorHold.heldSince());
+    }
+
+    /**
+     * Freezes every director action: no start, no proposal, no queued look. For the moment
+     * in a demo where the stage has to hold still — the room is still joining, or a theme
+     * is about to go on. Watching continues, and the operator's own decisions on a pending
+     * card still run.
+     */
+    @POST
+    @Path("hold")
+    @Produces(MediaType.APPLICATION_JSON)
+    public OpsSnapshot hold() {
+        directorHold.hold();
+        return state();
+    }
+
+    /**
+     * Releases the hold. The next evaluate tick may start the race (when the join plateau
+     * and the post-reset window allow it) and releases a look queued from the last heat.
+     */
+    @POST
+    @Path("resume")
+    @Produces(MediaType.APPLICATION_JSON)
+    public OpsSnapshot resume() {
+        directorHold.resume();
+        return state();
     }
 
     @POST

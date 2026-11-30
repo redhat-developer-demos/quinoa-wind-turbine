@@ -19,6 +19,7 @@ import java.util.List;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -90,6 +91,23 @@ class RaceOpsBootTest {
             .then().statusCode(200)
             .body("pending", empty())
             .body("problem", nullValue())
-            .body("race.engagement", nullValue());
+            .body("race.engagement", nullValue())
+            .body("held", equalTo(false));
+    }
+
+    @Test
+    void holdFreezesTheDirectorAndResumeReleasesIt() {
+        given()
+            .when().post("/api/ops/hold")
+            .then().statusCode(200)
+            .body("held", equalTo(true));
+        given()
+            .when().get("/api/ops/state")
+            .then().statusCode(200)
+            .body("held", equalTo(true));
+        given()
+            .when().post("/api/ops/resume")
+            .then().statusCode(200)
+            .body("held", equalTo(false));
     }
 }

@@ -102,6 +102,16 @@ names start on an empty board. The card's reasoning comes from the specialists w
 fallbacks otherwise. The model never gets the last word: boosts are clamped to the
 trailing team and sane parameters, themes to the real preset list.
 
+Two brakes keep the operator in charge of the pacing. The hold switch
+(`POST /api/ops/hold` and `POST /api/ops/resume`, on the `/ops.html` page and on the
+dashboard console card) freezes every director action — no start, no proposal, no queued
+look — until the operator releases it; watching continues and the operator's own approvals
+still run. And a reset opens a window (`race-ops.post-reset-hold-seconds`, default 30 s)
+before the director may start the fresh race on its own, because a reset keeps the players
+registered and the start policy would otherwise be satisfied the moment the new race
+appears. A manual start from the dashboard is never blocked, only the director's own. The
+hold lives in memory, so a restart of race-ops releases it.
+
 The theme on the track is read from the game (`get_active_theme` over MCP) before every
 proposal, never remembered locally. A local copy starts at the configured default and forgets
 a theme the operator applied, which is how the director once proposed the KubeCon theme on a

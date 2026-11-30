@@ -44,16 +44,22 @@ the cause is documented in [UPSTREAM-ISSUE.md](UPSTREAM-ISSUE.md). Stop and rest
 cluster. `race-ops.ai-enabled` gates model calls. `race-ops.mesh-enabled` gates the A2A clients and
 is off by default, on in dev and on the cluster. `race-ops.analyst.a2a-url` and
 `race-ops.creative.a2a-url` are nested config groups; a flat property fails config validation.
+The start pacing comes from `race-ops.plateau-seconds` (default 20) and
+`race-ops.post-reset-hold-seconds` (default 30, the window after a reset before the director may
+start the fresh race on its own).
 
 ## Testing
 
 ```bash
-./mvnw -f race-ops/pom.xml test   # 93 tests
+./mvnw -f race-ops/pom.xml test   # 106 tests
 ```
 
 The suite never needs a game, a model or Keycloak. The watcher and the mesh are off in `%test`, and
 the app boots with dummy OIDC values that are never used. `RaceDirectorTest` covers the static
-guards (`gameRestarted`, `justFinished`) and the still-running check; `InterventionRouteTest` covers
+guards (`gameRestarted`, `justFinished`) and the still-running check;
+`RaceDirectorControlTest` covers the two brakes on the director's own acting (the operator hold and
+the post-reset window) with recording fakes and an executor that collects decisions instead of
+running them; `InterventionRouteTest` covers
 the route, the route guard and the standing order; `EngagementServiceTest` covers the async analyst
 refresh and the late-answer merge; `ProposalServiceTest` and `DirectorMetricsTest` use a stub admin
 client.
@@ -71,7 +77,11 @@ multiplier and duration, and accepts only presets the game actually offers. Keep
 the same leash.
 
 Proposals wait for the operator. Only the start rule acts alone, because a start is reversible and a
-boost changes the outcome. A card left open across a race change is rejected as stale.
+boost changes the outcome. Two brakes keep that start rule in check: `POST /api/ops/hold` freezes
+every director action (start, proposals, queued looks) until `POST /api/ops/resume`, and a reset
+opens `race-ops.post-reset-hold-seconds` before the director may start the fresh race on its own,
+because a reset keeps the players registered. A card left open across a race change is rejected as
+stale.
 
 Every direct decision goes through `RaceDirectorSupervisor`, one supervisor with both specialists as
 sub-agents. Mid-race the analyst runs first and the model decides from its diagnosis whether the
@@ -98,8 +108,8 @@ the director passes with the supervised call, and the planner only offers agents
 holds, so a soft-tapping diagnosis cannot spend a hop on a next-heat look. Do not reach that by
 overriding `langchain4j-agentic` alone: beta33 on the older CR1 core failed at runtime with
 `NoClassDefFoundError: dev/langchain4j/agentic/agent/ChatMessagesAccess` (seen live, 2026-11-06).
-Bump `quarkus-langchain4j` to 1.15.0.CR2 instead, which pairs Quarkus 3.40.1.1 with
-`langchain4j-bom` 1.23.0 and beta33. Verified on CR2: mid-race the planner's agent list held only
+Bump `quarkus-langchain4j` instead — the project runs 1.15.1, which pairs Quarkus 3.40.1.1 with
+the `langchain4j-bom` and beta33. Verified on CR2: mid-race the planner's agent list held only
 `Race Analyst$0`; between heats it held both, and the theme card still appeared.
 
 The payload is a typed argument (`AnalysisRequest`, `ThemeRequest`), not part of the request text.

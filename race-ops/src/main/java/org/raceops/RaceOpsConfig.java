@@ -48,11 +48,23 @@ public interface RaceOpsConfig {
 
     /**
      * The join plateau: the race starts when the field has been unchanged for this many
-     * seconds. Short on purpose, because on a live stage the room waits through it. The
-     * wall-clock backstop for a huge room comes from the run-of-show, not from this app.
+     * seconds. Long enough that a room still trickling in through QR codes is not started
+     * mid-arrival: a quiet gap between joiners is normal, and a heat started on it leaves
+     * the late arrivals spectating. The wall-clock backstop for a huge room comes from the
+     * run-of-show, not from this app.
      */
-    @WithDefault("5")
+    @WithDefault("20")
     int plateauSeconds();
+
+    /**
+     * After a reset brings a fresh waiting race, the director leaves it alone for this many
+     * seconds. A reset keeps the players registered, so without this window the director
+     * restarts the heat moments after the operator reset it — typically to apply a theme or
+     * to bring the room back in. A manual start from the dashboard is never blocked, only
+     * the director's own.
+     */
+    @WithDefault("30")
+    int postResetHoldSeconds();
 
     /**
      * The director's advice model. Off by default and in every test; when off (or when
