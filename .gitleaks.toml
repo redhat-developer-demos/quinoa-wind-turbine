@@ -1,0 +1,9 @@
+[allowlist]
+  description = "Global Allowlist"
+
+  paths = [
+    # Retired Infinispan password for the scratch wind-turbine-gitops namespace. The file was
+    # deleted and the credentials now come from the infinispan-credentials VaultStaticSecret;
+    # this only matches the historical commits 9a430dd and 97cc368.
+    '''^deploy/overlays/test/infinispan-credentials\.yaml$''',
+  ]

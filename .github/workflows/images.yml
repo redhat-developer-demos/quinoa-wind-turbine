@@ -123,8 +123,7 @@ jobs:
           registry = os.environ["REGISTRY"]
           owner = os.environ["OWNER"]
           digests = dict(line.split() for line in open("/tmp/digests").read().splitlines())
-          overlays = ("deploy/overlays/test/kustomization.yaml",
-                      "deploy/overlays/openshift-cluster/kustomization.yaml")
+          overlays = ("deploy/overlays/openshift-cluster/kustomization.yaml",)
           for path in overlays:
               with open(path) as f:
                   text = f.read()

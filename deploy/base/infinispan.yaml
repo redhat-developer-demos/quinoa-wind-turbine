@@ -4,10 +4,10 @@
 # here. The counters are PERSISTENT, so the instance keeps a data volume and the race and
 # user IDs survive a restart.
 #
-# The CR needs the infinispan-credentials secret (the operator's endpointSecretName): in the
-# test overlay it is a plain Secret, and step 4 of the plan replaces it with a
-# VaultStaticSecret in both overlays. Sync wave -10 like Kafka; the operator retries until
-# the secret exists, and the wellFormed health check gates the wave.
+# The CR needs the infinispan-credentials secret (the operator's endpointSecretName), which
+# both overlays get from the VaultStaticSecret in vault-static-secrets.yaml. Sync wave -10
+# like Kafka; the operator retries until the secret exists, and the wellFormed health check
+# gates the wave.
 apiVersion: infinispan.org/v1
 kind: Infinispan
 metadata:

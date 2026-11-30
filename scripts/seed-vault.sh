@@ -137,10 +137,10 @@ put("sys/policies/acl/wind-turbine", {
     "policy": 'path "secret/data/wind-turbine/*" { capabilities = ["read"] }'})
 put("auth/kubernetes/role/wind-turbine", {
     "bound_service_account_names": ["default"],
-    "bound_service_account_namespaces": ["wind-turbine", "wind-turbine-gitops"],
+    "bound_service_account_namespaces": ["wind-turbine"],
     "policies": ["wind-turbine"],
     "ttl": "1h"})
-print("    role wind-turbine: default service account in wind-turbine and wind-turbine-gitops")
+print("    role wind-turbine: default service account in wind-turbine")
 PY
 
 log "Done. The VaultStaticSecrets in deploy/base sync these into the cluster"
