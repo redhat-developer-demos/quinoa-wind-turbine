@@ -40,6 +40,12 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>Snapshots only arrive while something changes, so the plateau is also checked on a
  * timer: a quiet room is exactly the condition to act on.
+ *
+ * <p>Two brakes keep the operator in charge of the pacing. A hold (see {@link DirectorHold})
+ * freezes every director action until the operator releases it. And a fresh race after a
+ * reset opens a fixed window before the director may start it on its own, because a reset
+ * keeps the players registered and the start policy would otherwise be satisfied the
+ * moment the new race appears.
  */
 @ApplicationScoped
 public class RaceDirector {
@@ -55,11 +61,16 @@ public class RaceDirector {
     private final EngagementService engagementService;
     private final MeshClient mesh;
     private final MeshExecutor executor;
+    private final DirectorHold hold;
     private volatile long retryStartAfter;
 
     private volatile RaceSnapshotEvent latest;
     /** The race this director already started; the game keeps serving WAITING snapshots until the start lands. */
     private final AtomicReference<String> startedRaceId = new AtomicReference<>();
+    /** The race the previous snapshot belonged to; a change means a reset brought a fresh race. */
+    private volatile String lastRaceId;
+    /** Earliest time the director may start a race on its own; set when a fresh race appears. */
+    private volatile long cooldownUntil;
     /** Races this director already proposed a boost for; one proposal per race keeps the console calm. */
     private final Set<String> boostedRaceIds = ConcurrentHashMap.newKeySet();
     /** Races the director already put a next-heat look on the console for. */
@@ -78,7 +89,7 @@ public class RaceDirector {
     @Inject
     public RaceDirector(AdminRaceClient admin, RaceOpsConfig config, ProposalService proposals,
                         DirectorHealth health, DirectorMetrics metrics, EngagementService engagementService,
-                        MeshClient mesh, MeshExecutor executor) {
+                        MeshClient mesh, MeshExecutor executor, DirectorHold hold) {
         this.admin = admin;
         this.config = config;
         this.proposals = proposals;
@@ -87,6 +98,7 @@ public class RaceDirector {
         this.engagementService = engagementService;
         this.mesh = mesh;
         this.executor = executor;
+        this.hold = hold;
     }
 
     void onSnapshot(@ObservesAsync RaceSnapshotEvent event) {
@@ -100,29 +112,51 @@ public class RaceDirector {
         // never returns to WAITING within one game instance, but the counter behind race
         // ids resets with a fresh instance, so the same id can come back — clear the
         // guards then, or the director would refuse to run the restarted game.
-        if (gameRestarted(event.snapshot(), startedRaceId.get())) {
+        boolean restarted = gameRestarted(event.snapshot(), startedRaceId.get());
+        if (restarted) {
             startedRaceId.set(null);
             boostedRaceIds.clear();
         }
+        if (restarted || freshRace(lastRaceId, raceId)) {
+            // A reset keeps the players registered, so the start policy is satisfied the
+            // moment the new race appears: without this window the director restarts the
+            // heat seconds after the operator reset it, typically to restyle or to bring
+            // the room back in. The first race the director ever sees opens no window —
+            // nothing was reset, and the join plateau alone starts it.
+            cooldownUntil = System.currentTimeMillis() + config.postResetHoldSeconds() * 1000L;
+        }
         startedRaceId.updateAndGet(started -> started != null && !started.equals(raceId) ? null : started);
+        lastRaceId = raceId;
         latest = event;
         // Refresh the console's numbers first: the boost rule reads the report. This only
         // composes in process and may kick off an analyst call off-thread.
         engagementService.update(windowBase(event), event.snapshot());
         evaluate();
-        releaseDeferred(event);
         claimBoost(event);
         claimTheme(event);
+    }
+
+    /**
+     * @return true when this snapshot belongs to a race the director has not just been
+     *         watching: a reset brings a new id. The same id coming back is handled by
+     *         {@link #gameRestarted}, which needs the start guard to tell restart from reset.
+     */
+    private static boolean freshRace(String previousRaceId, String raceId) {
+        return previousRaceId != null && raceId != null && !previousRaceId.equals(raceId);
     }
 
     /**
      * A look approved mid-race waits for the heat to end, because the game refuses a restyle
      * while one runs. The first snapshot that is no longer running releases it: the finish
      * normally, and a reset so a queued card is not stranded when the operator starts over.
+     * The release also runs on the evaluate timer, because it has to fire after a resume
+     * too: snapshots only arrive while something changes, and a resume changes nothing.
      * The MCP call runs off the snapshot observer like every other call in the proposal path.
      */
-    private void releaseDeferred(RaceSnapshotEvent event) {
-        if (!config.directorEnabled() || !proposals.hasDeferred() || running(event.snapshot())) {
+    private void releaseDeferred() {
+        RaceSnapshotEvent event = latest;
+        if (!config.directorEnabled() || hold.held() || event == null
+            || !proposals.hasDeferred() || running(event.snapshot())) {
             return;
         }
         executor.execute(proposals::applyDeferred);
@@ -168,19 +202,24 @@ public class RaceDirector {
         if (!config.directorEnabled()) {
             return;
         }
+        releaseDeferred();
+        if (hold.held()) {
+            return;
+        }
         RaceSnapshotEvent event = latest;
         if (event == null || !"WAITING".equals(event.snapshot().status())) {
             return;
         }
         String raceId = event.snapshot().raceId();
-        if (raceId.equals(startedRaceId.get()) || System.currentTimeMillis() < retryStartAfter) {
+        long now = System.currentTimeMillis();
+        if (raceId.equals(startedRaceId.get()) || now < retryStartAfter || now < cooldownUntil) {
             return;
         }
         List<RaceSnapshot> waitingWindow = event.window().stream()
             .filter(s -> "WAITING".equals(s.status()))
             .toList();
         StartPolicy.Decision decision = StartPolicy.shouldStart(waitingWindow,
-            config.minPlayersPerTeam(), config.plateauSeconds(), System.currentTimeMillis());
+            config.minPlayersPerTeam(), config.plateauSeconds(), now);
         if (!decision.start()) {
             Log.debugf("Director waiting: %s", decision.reason());
             return;
@@ -206,7 +245,7 @@ public class RaceDirector {
      */
     private void claimBoost(RaceSnapshotEvent event) {
         RaceSnapshot snapshot = event.snapshot();
-        if (!config.directorEnabled() || !"STARTED".equals(snapshot.status())
+        if (!config.directorEnabled() || hold.held() || !"STARTED".equals(snapshot.status())
             || !proposals.pending().isEmpty()) {
             return;
         }
@@ -255,6 +294,10 @@ public class RaceDirector {
         String raceId = snapshot.raceId();
         if (!proposals.pending().isEmpty()) {
             boostedRaceIds.remove(raceId); // the console is busy; look again on a later snapshot
+            return;
+        }
+        if (hold.held()) {
+            boostedRaceIds.remove(raceId); // the operator froze the director mid-decision
             return;
         }
         if (!raceStillRunning(raceId)) {
@@ -368,7 +411,8 @@ public class RaceDirector {
      * rotating deterministic fallback when the mesh or model is off.
      */
     private void claimTheme(RaceSnapshotEvent event) {
-        if (!config.directorEnabled() || !proposals.pending().isEmpty() || !justFinished(event)) {
+        if (!config.directorEnabled() || hold.held() || !proposals.pending().isEmpty()
+            || !justFinished(event)) {
             return;
         }
         RaceSnapshot snapshot = event.snapshot();
@@ -390,6 +434,10 @@ public class RaceDirector {
 
     private void proposeTheme(RaceSnapshotEvent event) {
         RaceSnapshot snapshot = event.snapshot();
+        if (hold.held()) {
+            themedRaceIds.remove(snapshot.raceId()); // the operator froze the director mid-decision
+            return;
+        }
         try {
             List<AdminRaceClient.ThemeOption> options = admin.listThemes();
             health.succeeded();

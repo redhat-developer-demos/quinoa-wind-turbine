@@ -15,10 +15,11 @@ function proposalMeta(proposal) {
 }
 
 /**
- * The director console: the race-ops agent's status and its proposals, on the dashboard the
- * audience already watches. The director never acts on a boost or a theme by itself — every
- * proposal waits here for the operator to approve or dismiss, and only approval executes it
- * through the game's admin MCP tools.
+ * The director console: the race-ops agent's status, its proposals, and the hold switch,
+ * on the dashboard the audience already watches. The director never acts on a boost or a
+ * theme by itself — every proposal waits here for the operator to approve or dismiss, and
+ * only approval executes it through the game's admin MCP tools. The hold freezes all of
+ * the director's own actions, for the moments where the stage has to hold still.
  *
  * The console is a client of race-ops only. When race-ops is down (the kill beat), polls fail
  * and this panel removes itself: the race continues from the game's own state and the manual
@@ -87,6 +88,13 @@ export default function DirectorConsole() {
               + `${engagement.teams.reduce((sum, t) => sum + t.tappers, 0)} players`
             : 'watching, no race yet'}
         </span>
+        {state.held && <span className="held">held</span>}
+        <button
+          className={state.held ? 'resume' : ''}
+          onClick={() => setHold(state.held ? 'resume' : 'hold')}
+        >
+          {state.held ? 'resume director' : 'hold director'}
+        </button>
       </Status>
       {problem && (
         <Problem role="alert">Director cannot act on the game: {problem}</Problem>
@@ -113,6 +121,17 @@ export default function DirectorConsole() {
       await fetch(`${OPS_URL}/api/ops/proposals/${id}/${action}`, { method: 'POST' });
     } catch {
       // The next poll refreshes; a failed decision can be clicked again.
+    }
+  }
+
+  async function setHold(action) {
+    try {
+      const response = await fetch(`${OPS_URL}/api/ops/${action}`, { method: 'POST' });
+      if (response.ok) {
+        setState(await response.json());
+      }
+    } catch {
+      // The next poll refreshes; a failed click can be tried again.
     }
   }
 }
@@ -148,6 +167,26 @@ const Status = styled.div`
 
   .race {
     color: #aaa;
+  }
+
+  .held {
+    color: #fc9;
+  }
+
+  button {
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+    border-radius: 4px;
+    border: 1px solid #888;
+    background-color: #2c3e50;
+    color: #eee;
+    padding: 2px 10px;
+  }
+
+  button.resume {
+    border-color: #e94;
+    color: #fc9;
   }
 `;
 
