@@ -11,8 +11,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-qr-code": "^2.2.0",
-    "react-router-dom": "^7.18.5",
-    "styled-components": "^6.6.0"
+    "react-router-dom": "^7.18.7",
+    "styled-components": "^6.7.0"
   },
   "scripts": {
     "dev": "vite",
@@ -33,7 +33,7 @@
     ]
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "6.1.2",
-    "vite": "8.3.5"
+    "@vitejs/plugin-react": "6.3.1",
+    "vite": "8.4.1"
   }
 }
